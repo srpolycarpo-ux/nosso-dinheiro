@@ -13,11 +13,15 @@ create table if not exists public.households (
   id uuid primary key default gen_random_uuid(),
   name text not null default 'Nosso espaço' check (char_length(name) between 1 and 80),
   created_by uuid default auth.uid() references auth.users(id) on delete set null,
-  split_mode text not null default 'equal' check (split_mode in ('equal','income','percent')),
+  split_mode text not null default 'joint', -- joint = dinheiro junto, sem divisão
   split_percent int not null default 50 check (split_percent between 0 and 100),
   split_percent_user uuid,
   created_at timestamptz not null default now()
 );
+
+alter table public.households drop constraint if exists households_split_mode_check;
+alter table public.households add constraint households_split_mode_check check (split_mode in ('joint','equal','income','percent'));
+alter table public.households alter column split_mode set default 'joint';
 
 create table if not exists public.household_members (
   household_id uuid not null references public.households(id) on delete cascade,

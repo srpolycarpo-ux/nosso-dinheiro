@@ -262,7 +262,7 @@ async function importStatement(file) {
     <p>${items.length} lançamento(s) encontrado(s). Lançamentos já importados antes (mesmo código do banco) são ignorados.</p>
     ${field('Conta', `<select name="account_id">${accOptions()}</select>`)}
     <div class="row2">${field('Categoria das despesas', `<select name="cat_exp">${catOptions('expense')}</select>`)}${field('Categoria das receitas', `<select name="cat_inc">${catOptions('income')}</select>`)}</div>
-    ${check('shared', 'Despesas do casal (entram na divisão)', true)}
+    ${S.household.split_mode !== 'joint' ? check('shared', 'Despesas do casal (entram na divisão)', true) : ''}
     <div class="imp-list"><table class="tbl"><thead><tr><th><input type="checkbox" id="imp-all" checked aria-label="Marcar todos"></th><th>Data</th><th>Descrição</th><th>Valor</th></tr></thead><tbody>
     ${items.map((it, i) => `<tr><td><input type="checkbox" name="sel" value="${i}" checked aria-label="Importar"></td><td>${dbr(it.date)}</td><td>${esc(it.description)}</td><td class="${it.kind === 'income' ? 'pos' : 'neg'}">${it.kind === 'income' ? '+' : '−'}${brl(it.amount_cents)}</td></tr>`).join('')}
     </tbody></table></div>
@@ -278,7 +278,7 @@ async function importStatement(file) {
       const rows = sel.map(it => ({
         household_id: S.household.id, kind: it.kind, amount_cents: it.amount_cents, date: it.date, description: it.description,
         account_id: acc, category_id: (it.kind === 'income' ? f.elements.cat_inc.value : f.elements.cat_exp.value) || null,
-        paid: true, shared: it.kind === 'expense' && f.elements.shared.checked, private: false, paid_by: S.user.id,
+        paid: true, shared: it.kind === 'expense' && (!f.elements.shared || f.elements.shared.checked), private: false, paid_by: S.user.id,
         import_id: it.import_id || ('h' + hashStr(it.date + '|' + it.amount_cents + '|' + it.kind + '|' + it.description)),
       }));
       let count = 0;

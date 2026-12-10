@@ -226,7 +226,7 @@ function recurringForm(r) {
     ${field('Categoria', `<select name="category_id">${catOptions(r.kind, r.category_id)}</select>`)}
     ${field('Pago com / recebido em', `<select name="source">${options(srcOpts, src)}</select>`)}
     <div class="row2">${field('Começa em', monthInput('start', r.start_month))}${field('Termina em (opcional)', monthInput('end', r.end_month))}</div>
-    ${S.members.length > 1 ? field('Quem paga', `<select name="paid_by">${memberOptions(r.paid_by)}</select>`) + check('shared', 'Despesa do casal (entra na divisão)', r.shared) : ''}
+    ${S.members.length > 1 ? field('Quem paga', `<select name="paid_by">${memberOptions(r.paid_by)}</select>`) + (S.household.split_mode !== 'joint' ? check('shared', 'Despesa do casal (entra na divisão)', r.shared) : '') : ''}
     ${check('private', 'Privado — só eu vejo', r.private)}
     ${check('active', 'Ativa', r.active)}
     <p class="muted">Mudanças valem para os próximos meses; lançamentos já criados não mudam.</p>
@@ -288,9 +288,13 @@ VIEWS.orcamento_bind = root => {
 VIEWS.divisao = function () {
   if (S.members.length < 2) return emptyState('A divisão aparece quando as duas pessoas estiverem no espaço.', '<a class="btn primary" href="#ajustes">Convidar</a>');
   const h = S.household;
+  if (h.split_mode === 'joint') return `<section class="card"><h3>Dinheiro junto</h3>
+    <p>Vocês usam o dinheiro em conjunto, então ninguém deve nada a ninguém e não há acerto a fazer.</p>
+    <p class="muted">Se um dia quiserem dividir as despesas (50/50, proporcional à renda ou percentual), mude a regra abaixo.</p>
+    <div class="form-actions left"><button class="btn" id="split-cfg">Mudar regra</button></div></section>`;
   const r = C.splitBalance(S.transactions, S.members, h, S.month);
   const sharedList = S.transactions.filter(t => C.txMonth(t) === S.month && ((t.kind === 'expense' && t.shared && !t.private) || t.kind === 'settlement')).sort((a, b) => b.date.localeCompare(a.date));
-  const modeLabel = { equal: '50/50', income: 'proporcional à renda', percent: 'percentual fixo' }[h.split_mode];
+  const modeLabel = { joint: 'dinheiro junto', equal: '50/50', income: 'proporcional à renda', percent: 'percentual fixo' }[h.split_mode];
   return `${monthNav()}
   <section class="card"><div class="card-head"><h3>Regra: ${esc(modeLabel)}</h3><button class="btn small" id="split-cfg">Mudar regra</button></div>
     <p class="muted">${S.members.map(m => `${esc(m.display_name)}: ${Math.round((r.ratios[m.user_id] || 0) * 1000) / 10}%`).join(' · ')}</p></section>
@@ -304,6 +308,7 @@ VIEWS.divisao_bind = root => {
   bindTxRows(root);
   if (S.members.length < 2) return;
   $('#split-cfg', root).addEventListener('click', splitConfigForm);
+  if (S.household.split_mode === 'joint') return;
   const st = $('#split-settle', root);
   if (st) st.addEventListener('click', () => {
     const r = C.splitBalance(S.transactions, S.members, S.household, S.month);
@@ -325,7 +330,7 @@ VIEWS.divisao_bind = root => {
 function splitConfigForm() {
   const h = S.household;
   const m = openModal('Regra de divisão', `<form id="sc-form">
-    ${field('Como dividir as despesas do casal', `<select name="mode">${options([{ value: 'equal', label: '50/50 (metade cada)' }, { value: 'income', label: 'Proporcional à renda' }, { value: 'percent', label: 'Percentual fixo' }], h.split_mode)}</select>`)}
+    ${field('Como dividir as despesas do casal', `<select name="mode">${options([{ value: 'joint', label: 'Dinheiro junto (sem divisão)' }, { value: 'equal', label: '50/50 (metade cada)' }, { value: 'income', label: 'Proporcional à renda' }, { value: 'percent', label: 'Percentual fixo' }], h.split_mode)}</select>`)}
     <div id="sc-income">${S.members.map(mm => field('Renda mensal de ' + mm.display_name, moneyInput('inc_' + mm.user_id, mm.income_cents, mm.user_id === S.user.id ? '' : 'disabled'), mm.user_id === S.user.id ? '' : 'Só a própria pessoa altera a renda dela (em Ajustes).')).join('')}</div>
     <div id="sc-pct" class="row2">${field('Pessoa', `<select name="pu">${memberOptions(h.split_percent_user || S.members[0].user_id)}</select>`)}${field('paga (%)', `<input type="number" name="pct" min="0" max="100" value="${esc(h.split_percent)}">`)}</div>
     <div class="form-actions"><button type="button" class="btn" data-close>Cancelar</button><button class="btn primary">Salvar</button></div></form>`);

@@ -173,7 +173,7 @@ VIEWS.painel = function () {
   const series = months.map(m => { const s = C.monthSummary(S.transactions, m); return { month: m, income: s.income, expense: s.expense }; });
   const catMap = C.byCategory(S.transactions, S.month, 'expense');
   const alerts = computeAlerts();
-  const split = S.members.length === 2 ? C.splitBalance(S.transactions, S.members, S.household, S.month) : null;
+  const split = S.members.length === 2 && S.household.split_mode !== 'joint' ? C.splitBalance(S.transactions, S.members, S.household, S.month) : null;
   return `
   ${monthNav()}
   ${S.members.length < 2 ? `<div class="notice">Convide seu par para compartilhar o controle. <a href="#ajustes">Fazer convite</a></div>` : ''}
@@ -412,8 +412,8 @@ function txForm(t, preset) {
       ${field('Para', `<select name="to_acc">${accOptions(t.to_account_id || (activeAccounts()[1] || {}).id)}</select>`)}
     </div>
     <div data-show="expense income" data-acc>${check('paid', 'Já foi pago / recebido', t.paid)}</div>
-    ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem pagou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
-    <div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}
+    ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem gastou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
+    ${S.household.split_mode !== 'joint' ? `<div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}` : ''}
     <div data-show="expense income transfer">${check('private', 'Privado — só eu vejo', t.private)}</div>
     <details ${t.notes || t.receipt_path ? 'open' : ''}><summary>Observação e comprovante</summary>
       ${field('Observação', `<textarea name="notes" maxlength="500" rows="2">${esc(t.notes || '')}</textarea>`)}
