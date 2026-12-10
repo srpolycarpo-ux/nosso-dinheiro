@@ -1,4 +1,4 @@
-/* Nosso Dinheiro — gerado por build.sh em 20261210202943. NÃO edite aqui: edite codigo-fonte/. */
+/* Nosso Dinheiro — gerado por build.sh em 20261210203157. NÃO edite aqui: edite codigo-fonte/. */
 
 /* ===== core.js ===== */
 /* ===========================================================
@@ -1186,7 +1186,7 @@ VIEWS.painel = function () {
   const series = months.map(m => { const s = C.monthSummary(S.transactions, m); return { month: m, income: s.income, expense: s.expense }; });
   const catMap = C.byCategory(S.transactions, S.month, 'expense');
   const alerts = computeAlerts();
-  const split = S.members.length === 2 ? C.splitBalance(S.transactions, S.members, S.household, S.month) : null;
+  const split = S.members.length === 2 && S.household.split_mode !== 'joint' ? C.splitBalance(S.transactions, S.members, S.household, S.month) : null;
   return `
   ${monthNav()}
   ${S.members.length < 2 ? `<div class="notice">Convide seu par para compartilhar o controle. <a href="#ajustes">Fazer convite</a></div>` : ''}
@@ -1425,8 +1425,8 @@ function txForm(t, preset) {
       ${field('Para', `<select name="to_acc">${accOptions(t.to_account_id || (activeAccounts()[1] || {}).id)}</select>`)}
     </div>
     <div data-show="expense income" data-acc>${check('paid', 'Já foi pago / recebido', t.paid)}</div>
-    ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem pagou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
-    <div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}
+    ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem gastou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
+    ${S.household.split_mode !== 'joint' ? `<div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}` : ''}
     <div data-show="expense income transfer">${check('private', 'Privado — só eu vejo', t.private)}</div>
     <details ${t.notes || t.receipt_path ? 'open' : ''}><summary>Observação e comprovante</summary>
       ${field('Observação', `<textarea name="notes" maxlength="500" rows="2">${esc(t.notes || '')}</textarea>`)}
@@ -1783,7 +1783,7 @@ function recurringForm(r) {
     ${field('Categoria', `<select name="category_id">${catOptions(r.kind, r.category_id)}</select>`)}
     ${field('Pago com / recebido em', `<select name="source">${options(srcOpts, src)}</select>`)}
     <div class="row2">${field('Começa em', monthInput('start', r.start_month))}${field('Termina em (opcional)', monthInput('end', r.end_month))}</div>
-    ${S.members.length > 1 ? field('Quem paga', `<select name="paid_by">${memberOptions(r.paid_by)}</select>`) + check('shared', 'Despesa do casal (entra na divisão)', r.shared) : ''}
+    ${S.members.length > 1 ? field('Quem paga', `<select name="paid_by">${memberOptions(r.paid_by)}</select>`) + (S.household.split_mode !== 'joint' ? check('shared', 'Despesa do casal (entra na divisão)', r.shared) : '') : ''}
     ${check('private', 'Privado — só eu vejo', r.private)}
     ${check('active', 'Ativa', r.active)}
     <p class="muted">Mudanças valem para os próximos meses; lançamentos já criados não mudam.</p>
@@ -1845,9 +1845,13 @@ VIEWS.orcamento_bind = root => {
 VIEWS.divisao = function () {
   if (S.members.length < 2) return emptyState('A divisão aparece quando as duas pessoas estiverem no espaço.', '<a class="btn primary" href="#ajustes">Convidar</a>');
   const h = S.household;
+  if (h.split_mode === 'joint') return `<section class="card"><h3>Dinheiro junto</h3>
+    <p>Vocês usam o dinheiro em conjunto, então ninguém deve nada a ninguém e não há acerto a fazer.</p>
+    <p class="muted">Se um dia quiserem dividir as despesas (50/50, proporcional à renda ou percentual), mude a regra abaixo.</p>
+    <div class="form-actions left"><button class="btn" id="split-cfg">Mudar regra</button></div></section>`;
   const r = C.splitBalance(S.transactions, S.members, h, S.month);
   const sharedList = S.transactions.filter(t => C.txMonth(t) === S.month && ((t.kind === 'expense' && t.shared && !t.private) || t.kind === 'settlement')).sort((a, b) => b.date.localeCompare(a.date));
-  const modeLabel = { equal: '50/50', income: 'proporcional à renda', percent: 'percentual fixo' }[h.split_mode];
+  const modeLabel = { joint: 'dinheiro junto', equal: '50/50', income: 'proporcional à renda', percent: 'percentual fixo' }[h.split_mode];
   return `${monthNav()}
   <section class="card"><div class="card-head"><h3>Regra: ${esc(modeLabel)}</h3><button class="btn small" id="split-cfg">Mudar regra</button></div>
     <p class="muted">${S.members.map(m => `${esc(m.display_name)}: ${Math.round((r.ratios[m.user_id] || 0) * 1000) / 10}%`).join(' · ')}</p></section>
@@ -1861,6 +1865,7 @@ VIEWS.divisao_bind = root => {
   bindTxRows(root);
   if (S.members.length < 2) return;
   $('#split-cfg', root).addEventListener('click', splitConfigForm);
+  if (S.household.split_mode === 'joint') return;
   const st = $('#split-settle', root);
   if (st) st.addEventListener('click', () => {
     const r = C.splitBalance(S.transactions, S.members, S.household, S.month);
@@ -1882,7 +1887,7 @@ VIEWS.divisao_bind = root => {
 function splitConfigForm() {
   const h = S.household;
   const m = openModal('Regra de divisão', `<form id="sc-form">
-    ${field('Como dividir as despesas do casal', `<select name="mode">${options([{ value: 'equal', label: '50/50 (metade cada)' }, { value: 'income', label: 'Proporcional à renda' }, { value: 'percent', label: 'Percentual fixo' }], h.split_mode)}</select>`)}
+    ${field('Como dividir as despesas do casal', `<select name="mode">${options([{ value: 'joint', label: 'Dinheiro junto (sem divisão)' }, { value: 'equal', label: '50/50 (metade cada)' }, { value: 'income', label: 'Proporcional à renda' }, { value: 'percent', label: 'Percentual fixo' }], h.split_mode)}</select>`)}
     <div id="sc-income">${S.members.map(mm => field('Renda mensal de ' + mm.display_name, moneyInput('inc_' + mm.user_id, mm.income_cents, mm.user_id === S.user.id ? '' : 'disabled'), mm.user_id === S.user.id ? '' : 'Só a própria pessoa altera a renda dela (em Ajustes).')).join('')}</div>
     <div id="sc-pct" class="row2">${field('Pessoa', `<select name="pu">${memberOptions(h.split_percent_user || S.members[0].user_id)}</select>`)}${field('paga (%)', `<input type="number" name="pct" min="0" max="100" value="${esc(h.split_percent)}">`)}</div>
     <div class="form-actions"><button type="button" class="btn" data-close>Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
@@ -2269,7 +2274,7 @@ async function importStatement(file) {
     <p>${items.length} lançamento(s) encontrado(s). Lançamentos já importados antes (mesmo código do banco) são ignorados.</p>
     ${field('Conta', `<select name="account_id">${accOptions()}</select>`)}
     <div class="row2">${field('Categoria das despesas', `<select name="cat_exp">${catOptions('expense')}</select>`)}${field('Categoria das receitas', `<select name="cat_inc">${catOptions('income')}</select>`)}</div>
-    ${check('shared', 'Despesas do casal (entram na divisão)', true)}
+    ${S.household.split_mode !== 'joint' ? check('shared', 'Despesas do casal (entram na divisão)', true) : ''}
     <div class="imp-list"><table class="tbl"><thead><tr><th><input type="checkbox" id="imp-all" checked aria-label="Marcar todos"></th><th>Data</th><th>Descrição</th><th>Valor</th></tr></thead><tbody>
     ${items.map((it, i) => `<tr><td><input type="checkbox" name="sel" value="${i}" checked aria-label="Importar"></td><td>${dbr(it.date)}</td><td>${esc(it.description)}</td><td class="${it.kind === 'income' ? 'pos' : 'neg'}">${it.kind === 'income' ? '+' : '−'}${brl(it.amount_cents)}</td></tr>`).join('')}
     </tbody></table></div>
@@ -2285,7 +2290,7 @@ async function importStatement(file) {
       const rows = sel.map(it => ({
         household_id: S.household.id, kind: it.kind, amount_cents: it.amount_cents, date: it.date, description: it.description,
         account_id: acc, category_id: (it.kind === 'income' ? f.elements.cat_inc.value : f.elements.cat_exp.value) || null,
-        paid: true, shared: it.kind === 'expense' && f.elements.shared.checked, private: false, paid_by: S.user.id,
+        paid: true, shared: it.kind === 'expense' && (!f.elements.shared || f.elements.shared.checked), private: false, paid_by: S.user.id,
         import_id: it.import_id || ('h' + hashStr(it.date + '|' + it.amount_cents + '|' + it.kind + '|' + it.description)),
       }));
       let count = 0;
