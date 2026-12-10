@@ -1,4 +1,4 @@
-/* Nosso Dinheiro — gerado por build.sh em 20261210203157. NÃO edite aqui: edite codigo-fonte/. */
+/* Nosso Dinheiro — gerado por build.sh em 20261210203629. NÃO edite aqui: edite codigo-fonte/. */
 
 /* ===== core.js ===== */
 /* ===========================================================
@@ -1016,7 +1016,7 @@ if (DB.configured) {
    =========================================================== */
 
 const ROUTES = [
-  { id: 'painel', label: 'Painel', icon: '🏠' },
+  { id: 'painel', label: 'Início', icon: '🏠' },
   { id: 'lancamentos', label: 'Lançamentos', icon: '📋' },
   { id: 'cartoes', label: 'Cartões', icon: '💳' },
   { id: 'contas', label: 'Contas', icon: '🏦' },
@@ -1035,7 +1035,7 @@ function mountShell() {
   $('#app').innerHTML = `
   <aside class="sidebar" aria-label="Menu">
     <div class="side-brand"><img src="icons/icon-192.png" alt="" width="32" height="32"><span>Nosso Dinheiro</span></div>
-    <nav>${ROUTES.map(r => `<a href="#${r.id}" data-route="${r.id}"><span class="ico" aria-hidden="true">${r.icon}</span>${esc(r.label)}</a>`).join('')}</nav>
+    <nav>${ROUTES.map((r, i) => `${i === 4 ? '<div class="nav-sep">Mais</div>' : ''}<a href="#${r.id}" data-route="${r.id}"><span class="ico" aria-hidden="true">${r.icon}</span>${esc(r.label)}</a>`).join('')}</nav>
   </aside>
   <div class="main">
     <header class="topbar">
@@ -1171,50 +1171,40 @@ VIEWS.painel = function () {
   const t = today();
   const sum = C.monthSummary(S.transactions, S.month);
   const nw = C.netWorth(S.accounts, S.cards, S.transactions, S.investments);
-  const pendingBills = S.transactions.filter(x => x.kind === 'expense' && x.paid === false && !x.card_id && C.monthOf(x.date) <= S.month)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const pendingTotal = pendingBills.reduce((s, x) => s + x.amount_cents, 0);
+  const bills = S.transactions.filter(x => x.kind === 'expense' && x.paid === false && !x.card_id && C.monthOf(x.date) <= S.month);
   const invoices = activeCards().map(card => {
     const m = C.openInvoiceMonth(card, t);
-    // a próxima a vencer: a fatura fechada não paga, ou a aberta
     const prev = C.invoiceStatus(card, S.transactions, C.addMonths(m, -1), t);
-    const st = prev.remaining > 0 ? prev : C.invoiceStatus(card, S.transactions, m, t);
-    return { card, st };
-  });
-  const invoiceTotal = invoices.reduce((s, i) => s + i.st.remaining, 0);
+    return { card, st: prev.remaining > 0 ? prev : C.invoiceStatus(card, S.transactions, m, t) };
+  }).filter(i => i.st.remaining > 0);
+  const toPay = bills.reduce((s, x) => s + x.amount_cents, 0) + invoices.reduce((s, i) => s + i.st.remaining, 0);
+  const payList = bills.map(b => ({ date: b.date, html: txRow(b) }))
+    .concat(invoices.map(({ card, st }) => ({ date: st.due, html: `<li class="row" data-goto="cartoes" role="button" tabindex="0"><i class="dot" style="background:var(--series-1)"></i><div class="row-main"><strong>Fatura ${esc(card.name)}</strong><small>Vence ${dbr(st.due)} · ${invoiceBadge(st.status)}</small></div><div class="row-val neg">−${brl(st.remaining)}</div></li>` })))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const months = []; for (let i = 5; i >= 0; i--) months.push(C.addMonths(S.month, -i));
-  const series = months.map(m => { const s = C.monthSummary(S.transactions, m); return { month: m, income: s.income, expense: s.expense }; });
-  const catMap = C.byCategory(S.transactions, S.month, 'expense');
+  const series = months.map(m => { const x = C.monthSummary(S.transactions, m); return { month: m, income: x.income, expense: x.expense }; });
   const alerts = computeAlerts();
-  const split = S.members.length === 2 && S.household.split_mode !== 'joint' ? C.splitBalance(S.transactions, S.members, S.household, S.month) : null;
+  const free = sum.income - sum.expense;
+  const last = S.transactions.slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 5);
   return `
   ${monthNav()}
-  ${S.members.length < 2 ? `<div class="notice">Convide seu par para compartilhar o controle. <a href="#ajustes">Fazer convite</a></div>` : ''}
+  ${S.members.length < 2 ? `<div class="notice">Falta convidar seu par. <a href="#ajustes">Convidar agora</a></div>` : ''}
+  ${!S.transactions.length ? `<div class="notice">Comece tocando no <b>+</b> para lançar um gasto ou uma receita.</div>` : ''}
   <section class="kpis">
-    <div class="kpi hero"><span>Saldo nas contas</span><strong class="${nw.cash < 0 ? 'neg' : ''}">${brl(nw.cash)}</strong></div>
-    <div class="kpi"><span>Ainda dá para gastar</span><strong class="${sum.income - sum.expense < 0 ? 'neg' : 'pos'}">${brl(sum.income - sum.expense)}</strong><small>renda − despesas do mês</small></div>
-    <div class="kpi"><span>Renda do mês</span><strong>${brl(sum.income)}</strong></div>
-    <div class="kpi"><span>Despesas do mês</span><strong>${brl(sum.expense)}</strong><small>${brl(sum.cardExpense)} no cartão</small></div>
-    <div class="kpi"><span>Faturas a pagar</span><strong>${brl(invoiceTotal)}</strong></div>
-    <div class="kpi"><span>Contas a pagar</span><strong>${brl(pendingTotal)}</strong><small>${pendingBills.length} pendente(s)</small></div>
-    <div class="kpi"><span>Total investido</span><strong>${brl(nw.investments)}</strong></div>
-    <div class="kpi"><span>Patrimônio</span><strong class="${nw.total < 0 ? 'neg' : ''}">${brl(nw.total)}</strong><small>contas + investimentos − cartões</small></div>
+    <div class="kpi hero"><span>Saldo nas contas</span><strong>${brl(nw.cash)}</strong></div>
+    <div class="kpi"><span>Ainda dá para gastar</span><strong class="${free < 0 ? 'neg' : 'pos'}">${brl(free)}</strong></div>
+    <div class="kpi"><span>Gastos do mês</span><strong>${brl(sum.expense)}</strong></div>
+    <div class="kpi"><span>A pagar</span><strong>${brl(toPay)}</strong></div>
+    <div class="kpi"><span>Receitas do mês</span><strong>${brl(sum.income)}</strong></div>
   </section>
-  ${alerts.length ? `<section class="card"><h3>Alertas</h3><ul class="alerts">${alerts.slice(0, 8).map(a => `<li class="al ${a.level}"><span aria-hidden="true">${a.level === 'danger' ? '⛔' : a.level === 'warn' ? '⚠️' : 'ℹ️'}</span>${esc(a.text)}</li>`).join('')}</ul></section>` : ''}
+  ${alerts.length ? `<ul class="alerts">${alerts.slice(0, 3).map(a => `<li class="al ${a.level}"><span aria-hidden="true">${a.level === 'danger' ? '⛔' : a.level === 'warn' ? '⚠️' : 'ℹ️'}</span>${esc(a.text)}</li>`).join('')}</ul>` : ''}
+  ${payList.length ? `<section class="card"><h3>A pagar</h3><ul class="list">${payList.slice(0, 6).map(p => p.html).join('')}</ul>${payList.length > 6 ? '<p><a href="#lancamentos">Ver todas</a></p>' : ''}</section>` : ''}
   <div class="grid2">
-    <section class="card"><h3>Receitas e despesas — últimos 6 meses</h3>${barChartMonths(series)}</section>
-    <section class="card"><h3>Despesas por categoria</h3>${categoryBars(catMap, sum.expense, 6)}</section>
+    <section class="card"><h3>Gastos por categoria</h3>${categoryBars(C.byCategory(S.transactions, S.month, 'expense'), sum.expense, 6)}</section>
+    <section class="card"><h3>Últimos 6 meses</h3>${barChartMonths(series)}</section>
   </div>
-  <div class="grid2">
-    <section class="card"><h3>Contas a pagar</h3>${pendingBills.length ? `<ul class="list">${pendingBills.slice(0, 8).map(txRow).join('')}</ul>` : emptyState('Nenhuma conta pendente. 🎉')}</section>
-    <section class="card"><h3>Faturas</h3>${invoices.length ? `<ul class="list">${invoices.map(({ card, st }) => `
-      <li class="row" data-goto="cartoes"><div class="row-main"><strong>${esc(card.name)}</strong><small>Vence ${dbr(st.due)} · ${invoiceBadge(st.status)}</small></div><div class="row-val">${brl(st.remaining || st.total)}</div></li>`).join('')}</ul>` : emptyState('Nenhum cartão cadastrado.', '<a class="btn" href="#cartoes">Cadastrar cartão</a>')}</section>
-  </div>
-  ${split && split.total ? `<section class="card"><h3>Divisão do mês</h3><p>${split.amount ? `<b>${esc(memberName(split.debtor))}</b> deve <b>${brl(split.amount)}</b> para <b>${esc(memberName(split.creditor))}</b>.` : 'Tudo certo entre vocês neste mês.'} <a href="#divisao">Ver detalhes</a></p></section>` : ''}
-  <section class="card"><h3>Últimos lançamentos</h3>${(() => {
-    const last = S.transactions.slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 6);
-    return last.length ? `<ul class="list">${last.map(txRow).join('')}</ul>` : emptyState('Nenhum lançamento ainda. Toque no + para lançar.');
-  })()}</section>`;
+  ${(nw.investments || nw.debt) ? `<section class="card"><div class="mini-stats"><a href="#investimentos"><span>Investido</span><b>${brl(nw.investments)}</b></a><span><span>Patrimônio</span><b>${brl(nw.total)}</b></span></div></section>` : ''}
+  ${last.length ? `<section class="card"><div class="card-head"><h3>Últimos lançamentos</h3><a href="#lancamentos">Ver todos</a></div><ul class="list">${last.map(txRow).join('')}</ul></section>` : ''}`;
 };
 VIEWS.painel_bind = root => { bindTxRows(root); $$('[data-goto]', root).forEach(el => el.addEventListener('click', () => { location.hash = el.dataset.goto; })); };
 
@@ -1424,17 +1414,16 @@ function txForm(t, preset) {
       ${field('De', `<select name="from_acc">${accOptions(t.account_id)}</select>`)}
       ${field('Para', `<select name="to_acc">${accOptions(t.to_account_id || (activeAccounts()[1] || {}).id)}</select>`)}
     </div>
-    <div data-show="expense income" data-acc>${check('paid', 'Já foi pago / recebido', t.paid)}</div>
-    ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem gastou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
-    ${S.household.split_mode !== 'joint' ? `<div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}` : ''}
-    <div data-show="expense income transfer">${check('private', 'Privado — só eu vejo', t.private)}</div>
-    <details ${t.notes || t.receipt_path ? 'open' : ''}><summary>Observação e comprovante</summary>
+    <div data-show="expense income" data-acc>${check('paid', 'Já está pago / recebido', t.paid)}</div>
+    <details class="more" ${t.notes || t.receipt_path || t.private || (t.paid_by && t.paid_by !== S.user.id) ? 'open' : ''}><summary>Mais opções</summary>
+      ${S.members.length > 1 ? `<div data-show="expense income">${field('Quem gastou / recebeu', `<select name="paid_by">${memberOptions(t.paid_by)}</select>`)}</div>
+      ${S.household.split_mode !== 'joint' ? `<div data-show="expense">${check('shared', 'Despesa do casal (entra na divisão)', t.shared)}</div>` : ''}` : ''}
+      <div data-show="expense income transfer">${check('private', 'Privado — só eu vejo', t.private)}</div>
       ${field('Observação', `<textarea name="notes" maxlength="500" rows="2">${esc(t.notes || '')}</textarea>`)}
       ${field('Comprovante (foto ou PDF, até 5 MB)', '<input type="file" name="receipt" accept="image/*,application/pdf">', t.receipt_path ? 'Já existe um comprovante; enviar outro substitui.' : '')}
     </details>
     <div class="form-actions">
       <button type="button" class="btn" data-close>Cancelar</button>
-      ${!editing ? '<button type="button" class="btn" id="tx-save-more">Salvar e lançar outro</button>' : ''}
       <button class="btn primary" type="submit">Salvar</button>
     </div>
   </form>`, { noFocus: false });

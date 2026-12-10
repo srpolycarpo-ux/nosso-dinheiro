@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e abre rápido. Dados do banco NUNCA são guardados aqui.
-const VERSION = '20261210203157';
+const VERSION = '20261210203629';
 const CACHE = 'nd-' + VERSION;
 const SHELL = ['./', 'index.html', 'app.js', 'styles.css', 'config.js', 'manifest.json', 'vendor/supabase.js', 'vendor/jspdf.umd.min.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
