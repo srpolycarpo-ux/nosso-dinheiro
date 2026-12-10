@@ -241,3 +241,11 @@ label.inline input { width: auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media print { .sidebar, .tabbar, .fab, .topbar button { display: none !important; } }
+
+/* simplificação */
+.nav-sep { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); padding: 1rem .7rem .3rem; }
+.mini-stats { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.mini-stats > * { color: var(--text); text-decoration: none; }
+.mini-stats > * > span { display: block; font-size: .8rem; color: var(--text-2); font-weight: 600; }
+.mini-stats b { font-size: 1.15rem; }
+details.more { border-top: 1px solid var(--border); padding-top: .3rem; }
