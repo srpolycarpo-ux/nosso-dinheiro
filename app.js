@@ -1,4 +1,4 @@
-/* Nosso Dinheiro — gerado por build.sh em 20261210203629. NÃO edite aqui: edite codigo-fonte/. */
+/* Nosso Dinheiro — gerado por build.sh em 20261211114911. NÃO edite aqui: edite codigo-fonte/. */
 
 /* ===== core.js ===== */
 /* ===========================================================
@@ -376,6 +376,29 @@
     return { cash, debt, investments: inv, total: cash + inv - debt };
   }
 
+  // ---------- Armazenamento ----------
+  // Estima uso (%) e em quantos meses chega a 80% do limite, pelo ritmo dos últimos 90 dias.
+  const BYTES_POR_LANCAMENTO = 1500; // linha + índices, estimativa conservadora
+  function storageForecast(usedBytes, limitBytes, growthPerMonth) {
+    const pct = limitBytes > 0 ? Math.min(100, Math.round(usedBytes * 1000 / limitBytes) / 10) : 0;
+    const level = pct >= 95 ? 'critico' : pct >= 80 ? 'atencao' : 'ok';
+    let monthsTo80 = null;
+    if (pct < 80 && growthPerMonth > 0) monthsTo80 = Math.floor((limitBytes * 0.8 - usedBytes) / growthPerMonth);
+    return { pct, level, monthsTo80 };
+  }
+  function formatBytes(b) {
+    if (b < 1024 * 1024) return Math.max(0, Math.round(b / 1024)) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+    return (b / 1073741824).toFixed(1).replace('.', ',') + ' GB';
+  }
+  function formatMonths(m) {
+    if (m == null) return 'sem previsão (uso parado)';
+    if (m > 120) return 'mais de 10 anos';
+    if (m >= 24) return 'cerca de ' + Math.floor(m / 12) + ' anos';
+    if (m >= 1) return 'cerca de ' + m + (m === 1 ? ' mês' : ' meses');
+    return 'menos de 1 mês';
+  }
+
   // ---------- Importação ----------
   function parseOFX(text) {
     const out = [];
@@ -446,6 +469,7 @@
     accountEffect, accountBalance, reconcileAdjustment,
     txMonth, monthSummary, byCategory, budgetLevel, budgetStatus, recurringDue,
     shareRatios, splitBalance, goalProgress, investmentsTotal, netWorth,
+    BYTES_POR_LANCAMENTO, storageForecast, formatBytes, formatMonths,
     parseOFX, parseCSV, splitCSVLine, csvEscape, toCSV,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
@@ -730,6 +754,21 @@ function applyTheme() {
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
+// Reduz fotos de comprovante (máx. 1600 px, JPEG) para economizar armazenamento
+async function compressImage(file) {
+  try {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !window.createImageBitmap) return file;
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.72));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) { return file; }
+}
+
 /* ===== app2.js ===== */
 /* ===========================================================
    app2.js — login, cadastro, senha, criação do espaço, convite,
@@ -878,6 +917,29 @@ async function loadAll() {
   DB.TABLES.forEach((t, i) => { S[t] = lists[i]; });
   S.member = members.find(m => m.user_id === S.user.id) || S.member;
   await generateRecurring();
+  loadUsage();
+}
+
+// Uso de armazenamento (não trava a abertura do app)
+async function loadUsage() {
+  try {
+    S.usage = await DB.rpc('storage_usage');
+    S.usageAt = Date.now();
+    if ($('#view') && ['ajustes', 'painel'].includes(S.route)) render({ keepScroll: true });
+  } catch (e) { console.warn('uso', e); }
+}
+function storageStatus() {
+  const u = S.usage; if (!u) return null;
+  const cfg = window.APP_CONFIG || {};
+  const MB = 1048576;
+  const dbLimit = (cfg.LIMITE_BANCO_MB || 500) * MB, fileLimit = (cfg.LIMITE_ARQUIVOS_MB || 1024) * MB;
+  const days = Math.max(7, Math.min(90, C.daysBetween((S.household.created_at || '').slice(0, 10) || today(), today())));
+  const months = days / 30;
+  const db = C.storageForecast(u.db_bytes, dbLimit, (u.tx_last90 * C.BYTES_POR_LANCAMENTO) / months);
+  const files = C.storageForecast(u.files_bytes, fileLimit, u.files_last90 / months);
+  const worst = [db, files].sort((a, b) => b.pct - a.pct)[0];
+  const next = [db.monthsTo80, files.monthsTo80].filter(m => m != null);
+  return { u, dbLimit, fileLimit, db, files, worst, monthsTo80: next.length ? Math.min(...next) : null };
 }
 
 async function reloadTable(t) {
@@ -1158,6 +1220,8 @@ function computeAlerts() {
       if (used >= card.limit_cents * 0.9) out.push({ level: 'warn', text: `Cartão ${card.name}: ${Math.round(used * 100 / card.limit_cents)}% do limite usado` });
     }
   }
+  const ss = storageStatus();
+  if (ss && ss.worst.level !== 'ok') out.push({ level: ss.worst.level === 'critico' ? 'danger' : 'warn', text: `Armazenamento ${ss.worst.pct}% cheio. Veja em Ajustes › Armazenamento o que fazer.` });
   for (const inv of S.investments) {
     const d = C.daysBetween(inv.updated_on, t);
     if (d > 35) out.push({ level: 'info', text: `Investimento "${inv.name}" sem atualização há ${d} dias` });
@@ -1306,7 +1370,7 @@ async function txDetails(t) {
   const isInst = t.installment_group && t.installment_total > 1;
   openModal(t.description || kindLabel(t.kind), `
     <dl class="details">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    ${t.receipt_path ? '<p><button class="btn" id="d-receipt">📎 Ver comprovante</button></p>' : ''}
+    ${t.receipt_path ? `<p class="form-actions left"><button class="btn" id="d-receipt">📎 Ver comprovante</button>${canEdit ? '<button class="btn" id="d-rmreceipt">Apagar comprovante</button>' : ''}</p>` : ''}
     ${canEdit ? `<div class="form-actions wrap">
       ${t.paid === false && !t.card_id ? `<button class="btn primary" id="d-pay">${t.kind === 'income' ? 'Marcar como recebido' : 'Marcar como pago'}</button>` : ''}
       ${t.paid === true && !t.card_id && ['expense', 'income'].includes(t.kind) ? `<button class="btn" id="d-unpay">Marcar como pendente</button>` : ''}
@@ -1315,6 +1379,10 @@ async function txDetails(t) {
       <button class="btn danger" id="d-del">Excluir</button></div>` : ''}`, { noFocus: true });
   const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', () => fn(b)); };
   on('#d-receipt', b => busy(b, async () => { const url = await DB.receiptUrl(t.receipt_path); window.open(url, '_blank', 'noopener'); }));
+  on('#d-rmreceipt', async b => {
+    if (!(await confirmBox('Apagar o comprovante deste lançamento? O lançamento continua.', 'Apagar', true))) return;
+    try { await DB.deleteReceipt(t.receipt_path); await saveTx(t.id, { receipt_path: null }); loadUsage(); toast('Comprovante apagado.'); } catch (e) { fail(e); }
+  });
   on('#d-pay', b => busy(b, async () => { await saveTx(t.id, { paid: true }); closeModal(); toast('Feito!'); }));
   on('#d-unpay', b => busy(b, async () => { await saveTx(t.id, { paid: false }); closeModal(); }));
   on('#d-edit', () => { closeModal(); txForm(t); });
@@ -1495,7 +1563,7 @@ function txForm(t, preset) {
     const file = f.elements.receipt.files[0];
     if (file) {
       if (file.size > 5 * 1024 * 1024) throw new Error('O comprovante precisa ter até 5 MB.');
-      base.receipt_path = await DB.uploadReceipt(S.household.id, file);
+      base.receipt_path = await DB.uploadReceipt(S.household.id, await compressImage(file));
       if (editing && t.receipt_path) DB.deleteReceipt(t.receipt_path);
     }
     if (editing) {
@@ -2101,6 +2169,7 @@ VIEWS.ajustes = function () {
   const other = otherMember();
   const theme = localStorage.getItem('nd-theme') || 'auto';
   return `
+  ${storageCard()}
   <section class="card"><h3>Meu perfil</h3>
     <p class="muted">${esc(S.user.email)}</p>
     <form id="prof-form" class="row2">${field('Meu nome', `<input name="name" maxlength="40" value="${esc(S.member.display_name)}">`)}${field('Minha renda mensal (R$)', moneyInput('income', S.member.income_cents), 'Usada na divisão proporcional')}
@@ -2138,6 +2207,8 @@ VIEWS.ajustes = function () {
   <p class="muted center">Nosso Dinheiro · seus dados ficam no seu Supabase</p>`;
 };
 VIEWS.ajustes_bind = root => {
+  if (!S.usageAt || Date.now() - S.usageAt > 60000) { S.usageAt = Date.now(); loadUsage(); }
+  const ur = $('#usage-refresh', root); if (ur) ur.addEventListener('click', () => busy(ur, loadUsage));
   const pf = $('#prof-form', root);
   pf.addEventListener('submit', e => {
     e.preventDefault();
@@ -2167,6 +2238,31 @@ VIEWS.ajustes_bind = root => {
   $('#pw-change', root).addEventListener('click', changePasswordForm);
   $('#logout', root).addEventListener('click', async () => { if (await confirmBox('Sair do app neste aparelho?', 'Sair')) DB.auth.signOut(); });
 };
+
+function storageCard() {
+  const st = storageStatus();
+  if (!st) return `<section class="card"><h3>💾 Armazenamento</h3><p class="muted">Calculando…</p></section>`;
+  const bar = (label, f, used, limit, extra) => `<div class="usage"><div class="b-top"><span>${esc(label)}</span><span>${C.formatBytes(used)} de ${C.formatBytes(limit)}</span></div>
+    <div class="progress ${f.level === 'critico' ? 'lvl100' : f.level === 'atencao' ? 'lvl80' : ''}"><div style="width:${Math.max(1, f.pct)}%"></div></div><small>${String(f.pct).replace('.', ',')}% usado${extra ? ' · ' + extra : ''}</small></div>`;
+  const msg = st.worst.level === 'critico'
+    ? '<div class="al danger">⛔ <span><b>Quase cheio.</b> Aumente o plano agora (veja abaixo) para não parar de salvar.</span></div>'
+    : st.worst.level === 'atencao'
+      ? '<div class="al warn">⚠️ <span><b>Está enchendo.</b> Hora de planejar o aumento (veja abaixo).</span></div>'
+      : `<div class="al ok">✅ <span><b>Tudo certo.</b> ${st.monthsTo80 == null ? 'Ainda não há uso suficiente para prever quando vai encher.' : 'No ritmo atual, chega a 80% em ' + esc(C.formatMonths(st.monthsTo80)) + '.'} Cabem ainda cerca de ${Math.max(0, Math.floor((st.dbLimit * 0.8 - st.u.db_bytes) / C.BYTES_POR_LANCAMENTO / 1000)).toLocaleString('pt-BR')} mil lançamentos.</span></div>`;
+  return `<section class="card"><div class="card-head"><h3>💾 Armazenamento</h3><button class="btn small" id="usage-refresh">Atualizar</button></div>
+    ${msg}
+    ${bar('Dados (lançamentos, contas…)', st.db, st.u.db_bytes, st.dbLimit, st.u.tx_count + ' lançamentos')}
+    ${bar('Comprovantes (fotos e PDFs)', st.files, st.u.files_bytes, st.fileLimit, st.u.files_count + ' arquivos')}
+    <details ${st.worst.level !== 'ok' ? 'open' : ''}><summary>Quando e como aumentar</summary>
+      <p>O app avisa na tela inicial quando passar de <b>80%</b>. Aí vocês têm duas opções:</p>
+      <ol class="steps">
+        <li><b>Liberar espaço (grátis):</b> apague comprovantes antigos que não precisam mais (toque no lançamento › Apagar comprovante).</li>
+        <li><b>Aumentar o plano:</b> no Supabase, mude para o plano <b>Pro</b> (US$ 25/mês: 8 GB de dados e 100 GB de arquivos). Nada muda no app e nenhum dado se perde.
+          <br><a class="btn small" href="https://supabase.com/dashboard/org/_/billing" target="_blank" rel="noopener">Abrir plano no Supabase</a></li>
+      </ol>
+      <p class="muted">Depois de mudar de plano, peça para ajustar os limites em <code>config.js</code>. No plano grátis, o Supabase pausa o projeto se ninguém usar o app por 7 dias seguidos; basta abrir o app de vez em quando.</p>
+    </details></section>`;
+}
 
 const PALETTE = ['#16a34a', '#2563eb', '#0891b2', '#f59e0b', '#ef4444', '#db2777', '#8b5cf6', '#0d9488', '#ea580c', '#64748b', '#a16207', '#6b7280'];
 function categoryForm(c) {

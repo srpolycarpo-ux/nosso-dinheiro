@@ -249,3 +249,11 @@ label.inline input { width: auto; }
 .mini-stats > * > span { display: block; font-size: .8rem; color: var(--text-2); font-weight: 600; }
 .mini-stats b { font-size: 1.15rem; }
 details.more { border-top: 1px solid var(--border); padding-top: .3rem; }
+
+/* armazenamento */
+.usage { margin: .7rem 0; }
+.usage small { color: var(--text-2); font-size: .8rem; }
+.al.ok { background: color-mix(in srgb, var(--pos) 12%, transparent); }
+.card > .al { margin: .5rem 0; }
+ol.steps { padding-left: 1.2rem; } ol.steps li { margin: .5rem 0; }
+code { background: var(--surface-2); padding: 0 .3rem; border-radius: 4px; }
