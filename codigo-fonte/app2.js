@@ -145,6 +145,29 @@ async function loadAll() {
   DB.TABLES.forEach((t, i) => { S[t] = lists[i]; });
   S.member = members.find(m => m.user_id === S.user.id) || S.member;
   await generateRecurring();
+  loadUsage();
+}
+
+// Uso de armazenamento (não trava a abertura do app)
+async function loadUsage() {
+  try {
+    S.usage = await DB.rpc('storage_usage');
+    S.usageAt = Date.now();
+    if ($('#view') && ['ajustes', 'painel'].includes(S.route)) render({ keepScroll: true });
+  } catch (e) { console.warn('uso', e); }
+}
+function storageStatus() {
+  const u = S.usage; if (!u) return null;
+  const cfg = window.APP_CONFIG || {};
+  const MB = 1048576;
+  const dbLimit = (cfg.LIMITE_BANCO_MB || 500) * MB, fileLimit = (cfg.LIMITE_ARQUIVOS_MB || 1024) * MB;
+  const days = Math.max(7, Math.min(90, C.daysBetween((S.household.created_at || '').slice(0, 10) || today(), today())));
+  const months = days / 30;
+  const db = C.storageForecast(u.db_bytes, dbLimit, (u.tx_last90 * C.BYTES_POR_LANCAMENTO) / months);
+  const files = C.storageForecast(u.files_bytes, fileLimit, u.files_last90 / months);
+  const worst = [db, files].sort((a, b) => b.pct - a.pct)[0];
+  const next = [db.monthsTo80, files.monthsTo80].filter(m => m != null);
+  return { u, dbLimit, fileLimit, db, files, worst, monthsTo80: next.length ? Math.min(...next) : null };
 }
 
 async function reloadTable(t) {

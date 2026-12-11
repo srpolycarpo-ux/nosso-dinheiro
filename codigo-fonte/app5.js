@@ -100,6 +100,7 @@ VIEWS.ajustes = function () {
   const other = otherMember();
   const theme = localStorage.getItem('nd-theme') || 'auto';
   return `
+  ${storageCard()}
   <section class="card"><h3>Meu perfil</h3>
     <p class="muted">${esc(S.user.email)}</p>
     <form id="prof-form" class="row2">${field('Meu nome', `<input name="name" maxlength="40" value="${esc(S.member.display_name)}">`)}${field('Minha renda mensal (R$)', moneyInput('income', S.member.income_cents), 'Usada na divisão proporcional')}
@@ -137,6 +138,8 @@ VIEWS.ajustes = function () {
   <p class="muted center">Nosso Dinheiro · seus dados ficam no seu Supabase</p>`;
 };
 VIEWS.ajustes_bind = root => {
+  if (!S.usageAt || Date.now() - S.usageAt > 60000) { S.usageAt = Date.now(); loadUsage(); }
+  const ur = $('#usage-refresh', root); if (ur) ur.addEventListener('click', () => busy(ur, loadUsage));
   const pf = $('#prof-form', root);
   pf.addEventListener('submit', e => {
     e.preventDefault();
@@ -166,6 +169,31 @@ VIEWS.ajustes_bind = root => {
   $('#pw-change', root).addEventListener('click', changePasswordForm);
   $('#logout', root).addEventListener('click', async () => { if (await confirmBox('Sair do app neste aparelho?', 'Sair')) DB.auth.signOut(); });
 };
+
+function storageCard() {
+  const st = storageStatus();
+  if (!st) return `<section class="card"><h3>💾 Armazenamento</h3><p class="muted">Calculando…</p></section>`;
+  const bar = (label, f, used, limit, extra) => `<div class="usage"><div class="b-top"><span>${esc(label)}</span><span>${C.formatBytes(used)} de ${C.formatBytes(limit)}</span></div>
+    <div class="progress ${f.level === 'critico' ? 'lvl100' : f.level === 'atencao' ? 'lvl80' : ''}"><div style="width:${Math.max(1, f.pct)}%"></div></div><small>${String(f.pct).replace('.', ',')}% usado${extra ? ' · ' + extra : ''}</small></div>`;
+  const msg = st.worst.level === 'critico'
+    ? '<div class="al danger">⛔ <span><b>Quase cheio.</b> Aumente o plano agora (veja abaixo) para não parar de salvar.</span></div>'
+    : st.worst.level === 'atencao'
+      ? '<div class="al warn">⚠️ <span><b>Está enchendo.</b> Hora de planejar o aumento (veja abaixo).</span></div>'
+      : `<div class="al ok">✅ <span><b>Tudo certo.</b> ${st.monthsTo80 == null ? 'Ainda não há uso suficiente para prever quando vai encher.' : 'No ritmo atual, chega a 80% em ' + esc(C.formatMonths(st.monthsTo80)) + '.'} Cabem ainda cerca de ${Math.max(0, Math.floor((st.dbLimit * 0.8 - st.u.db_bytes) / C.BYTES_POR_LANCAMENTO / 1000)).toLocaleString('pt-BR')} mil lançamentos.</span></div>`;
+  return `<section class="card"><div class="card-head"><h3>💾 Armazenamento</h3><button class="btn small" id="usage-refresh">Atualizar</button></div>
+    ${msg}
+    ${bar('Dados (lançamentos, contas…)', st.db, st.u.db_bytes, st.dbLimit, st.u.tx_count + ' lançamentos')}
+    ${bar('Comprovantes (fotos e PDFs)', st.files, st.u.files_bytes, st.fileLimit, st.u.files_count + ' arquivos')}
+    <details ${st.worst.level !== 'ok' ? 'open' : ''}><summary>Quando e como aumentar</summary>
+      <p>O app avisa na tela inicial quando passar de <b>80%</b>. Aí vocês têm duas opções:</p>
+      <ol class="steps">
+        <li><b>Liberar espaço (grátis):</b> apague comprovantes antigos que não precisam mais (toque no lançamento › Apagar comprovante).</li>
+        <li><b>Aumentar o plano:</b> no Supabase, mude para o plano <b>Pro</b> (US$ 25/mês: 8 GB de dados e 100 GB de arquivos). Nada muda no app e nenhum dado se perde.
+          <br><a class="btn small" href="https://supabase.com/dashboard/org/_/billing" target="_blank" rel="noopener">Abrir plano no Supabase</a></li>
+      </ol>
+      <p class="muted">Depois de mudar de plano, peça para ajustar os limites em <code>config.js</code>. No plano grátis, o Supabase pausa o projeto se ninguém usar o app por 7 dias seguidos; basta abrir o app de vez em quando.</p>
+    </details></section>`;
+}
 
 const PALETTE = ['#16a34a', '#2563eb', '#0891b2', '#f59e0b', '#ef4444', '#db2777', '#8b5cf6', '#0d9488', '#ea580c', '#64748b', '#a16207', '#6b7280'];
 function categoryForm(c) {

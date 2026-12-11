@@ -373,6 +373,29 @@
     return { cash, debt, investments: inv, total: cash + inv - debt };
   }
 
+  // ---------- Armazenamento ----------
+  // Estima uso (%) e em quantos meses chega a 80% do limite, pelo ritmo dos últimos 90 dias.
+  const BYTES_POR_LANCAMENTO = 1500; // linha + índices, estimativa conservadora
+  function storageForecast(usedBytes, limitBytes, growthPerMonth) {
+    const pct = limitBytes > 0 ? Math.min(100, Math.round(usedBytes * 1000 / limitBytes) / 10) : 0;
+    const level = pct >= 95 ? 'critico' : pct >= 80 ? 'atencao' : 'ok';
+    let monthsTo80 = null;
+    if (pct < 80 && growthPerMonth > 0) monthsTo80 = Math.floor((limitBytes * 0.8 - usedBytes) / growthPerMonth);
+    return { pct, level, monthsTo80 };
+  }
+  function formatBytes(b) {
+    if (b < 1024 * 1024) return Math.max(0, Math.round(b / 1024)) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+    return (b / 1073741824).toFixed(1).replace('.', ',') + ' GB';
+  }
+  function formatMonths(m) {
+    if (m == null) return 'sem previsão (uso parado)';
+    if (m > 120) return 'mais de 10 anos';
+    if (m >= 24) return 'cerca de ' + Math.floor(m / 12) + ' anos';
+    if (m >= 1) return 'cerca de ' + m + (m === 1 ? ' mês' : ' meses');
+    return 'menos de 1 mês';
+  }
+
   // ---------- Importação ----------
   function parseOFX(text) {
     const out = [];
@@ -443,6 +466,7 @@
     accountEffect, accountBalance, reconcileAdjustment,
     txMonth, monthSummary, byCategory, budgetLevel, budgetStatus, recurringDue,
     shareRatios, splitBalance, goalProgress, investmentsTotal, netWorth,
+    BYTES_POR_LANCAMENTO, storageForecast, formatBytes, formatMonths,
     parseOFX, parseCSV, splitCSVLine, csvEscape, toCSV,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;

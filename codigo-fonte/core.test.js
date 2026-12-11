@@ -209,3 +209,18 @@ test('CSV exportado escapa campos e bloqueia fórmulas', () => {
   assert.equal(C.csvEscape('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
   assert.equal(C.csvEscape('-12,50'), '-12,50');
 });
+
+test('armazenamento: porcentagem, nível e previsão', () => {
+  const MB = 1048576;
+  const f = C.storageForecast(100 * MB, 500 * MB, 10 * MB);
+  assert.equal(f.pct, 20);
+  assert.equal(f.level, 'ok');
+  assert.equal(f.monthsTo80, 30); // (400-100)/10
+  assert.equal(C.storageForecast(410 * MB, 500 * MB, 1 * MB).level, 'atencao');
+  assert.equal(C.storageForecast(490 * MB, 500 * MB, 1 * MB).level, 'critico');
+  assert.equal(C.storageForecast(10 * MB, 500 * MB, 0).monthsTo80, null);
+  assert.equal(C.formatBytes(12 * MB), '12 MB');
+  assert.equal(C.formatBytes(1.5 * MB), '1,5 MB');
+  assert.equal(C.formatMonths(30), 'cerca de 2 anos');
+  assert.equal(C.formatMonths(200), 'mais de 10 anos');
+});

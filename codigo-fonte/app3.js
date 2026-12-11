@@ -145,6 +145,8 @@ function computeAlerts() {
       if (used >= card.limit_cents * 0.9) out.push({ level: 'warn', text: `Cartão ${card.name}: ${Math.round(used * 100 / card.limit_cents)}% do limite usado` });
     }
   }
+  const ss = storageStatus();
+  if (ss && ss.worst.level !== 'ok') out.push({ level: ss.worst.level === 'critico' ? 'danger' : 'warn', text: `Armazenamento ${ss.worst.pct}% cheio. Veja em Ajustes › Armazenamento o que fazer.` });
   for (const inv of S.investments) {
     const d = C.daysBetween(inv.updated_on, t);
     if (d > 35) out.push({ level: 'info', text: `Investimento "${inv.name}" sem atualização há ${d} dias` });
@@ -293,7 +295,7 @@ async function txDetails(t) {
   const isInst = t.installment_group && t.installment_total > 1;
   openModal(t.description || kindLabel(t.kind), `
     <dl class="details">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    ${t.receipt_path ? '<p><button class="btn" id="d-receipt">📎 Ver comprovante</button></p>' : ''}
+    ${t.receipt_path ? `<p class="form-actions left"><button class="btn" id="d-receipt">📎 Ver comprovante</button>${canEdit ? '<button class="btn" id="d-rmreceipt">Apagar comprovante</button>' : ''}</p>` : ''}
     ${canEdit ? `<div class="form-actions wrap">
       ${t.paid === false && !t.card_id ? `<button class="btn primary" id="d-pay">${t.kind === 'income' ? 'Marcar como recebido' : 'Marcar como pago'}</button>` : ''}
       ${t.paid === true && !t.card_id && ['expense', 'income'].includes(t.kind) ? `<button class="btn" id="d-unpay">Marcar como pendente</button>` : ''}
@@ -302,6 +304,10 @@ async function txDetails(t) {
       <button class="btn danger" id="d-del">Excluir</button></div>` : ''}`, { noFocus: true });
   const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', () => fn(b)); };
   on('#d-receipt', b => busy(b, async () => { const url = await DB.receiptUrl(t.receipt_path); window.open(url, '_blank', 'noopener'); }));
+  on('#d-rmreceipt', async b => {
+    if (!(await confirmBox('Apagar o comprovante deste lançamento? O lançamento continua.', 'Apagar', true))) return;
+    try { await DB.deleteReceipt(t.receipt_path); await saveTx(t.id, { receipt_path: null }); loadUsage(); toast('Comprovante apagado.'); } catch (e) { fail(e); }
+  });
   on('#d-pay', b => busy(b, async () => { await saveTx(t.id, { paid: true }); closeModal(); toast('Feito!'); }));
   on('#d-unpay', b => busy(b, async () => { await saveTx(t.id, { paid: false }); closeModal(); }));
   on('#d-edit', () => { closeModal(); txForm(t); });
@@ -482,7 +488,7 @@ function txForm(t, preset) {
     const file = f.elements.receipt.files[0];
     if (file) {
       if (file.size > 5 * 1024 * 1024) throw new Error('O comprovante precisa ter até 5 MB.');
-      base.receipt_path = await DB.uploadReceipt(S.household.id, file);
+      base.receipt_path = await DB.uploadReceipt(S.household.id, await compressImage(file));
       if (editing && t.receipt_path) DB.deleteReceipt(t.receipt_path);
     }
     if (editing) {

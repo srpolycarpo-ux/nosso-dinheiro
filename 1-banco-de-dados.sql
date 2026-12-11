@@ -406,3 +406,21 @@ create policy comprovantes_insert on storage.objects for insert to authenticated
 drop policy if exists comprovantes_delete on storage.objects;
 create policy comprovantes_delete on storage.objects for delete to authenticated
   using (bucket_id = 'comprovantes' and (storage.foldername(name))[1] = public.my_household()::text);
+
+-- ---------- Uso de armazenamento (mostrado em Ajustes) ----------
+create or replace function public.storage_usage()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare h uuid := public.my_household();
+begin
+  if h is null then raise exception 'sem espaço'; end if;
+  return jsonb_build_object(
+    'db_bytes', pg_database_size(current_database()),
+    'files_bytes', coalesce((select sum((o.metadata->>'size')::bigint) from storage.objects o where o.bucket_id = 'comprovantes'), 0),
+    'files_count', (select count(*) from storage.objects o where o.bucket_id = 'comprovantes'),
+    'files_last90', coalesce((select sum((o.metadata->>'size')::bigint) from storage.objects o where o.bucket_id = 'comprovantes' and o.created_at > now() - interval '90 days'), 0),
+    'tx_count', (select count(*) from public.transactions t where t.household_id = h),
+    'tx_last90', (select count(*) from public.transactions t where t.household_id = h and t.created_at > now() - interval '90 days')
+  );
+end $$;
+revoke execute on function public.storage_usage() from public, anon;
+grant execute on function public.storage_usage() to authenticated;
