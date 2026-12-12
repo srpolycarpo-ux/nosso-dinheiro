@@ -1,4 +1,4 @@
-/* Nosso Dinheiro — gerado por build.sh em 20261211114911. NÃO edite aqui: edite codigo-fonte/. */
+/* Nosso Dinheiro — gerado por build.sh em 20261212233410. NÃO edite aqui: edite codigo-fonte/. */
 
 /* ===== core.js ===== */
 /* ===========================================================
@@ -1256,7 +1256,8 @@ VIEWS.painel = function () {
   ${!S.transactions.length ? `<div class="notice">Comece tocando no <b>+</b> para lançar um gasto ou uma receita.</div>` : ''}
   <section class="kpis">
     <div class="kpi hero"><span>Saldo nas contas</span><strong>${brl(nw.cash)}</strong></div>
-    <div class="kpi"><span>Ainda dá para gastar</span><strong class="${free < 0 ? 'neg' : 'pos'}">${brl(free)}</strong></div>
+    ${sum.income ? `<div class="kpi"><span>Ainda dá para gastar</span><strong class="${free < 0 ? 'neg' : 'pos'}">${brl(free)}</strong><small>receitas − gastos do mês</small></div>`
+      : `<div class="kpi" data-goto="fixas" role="button" tabindex="0"><span>Ainda dá para gastar</span><strong class="sm">Lance o salário</strong><small>toque aqui para cadastrar a renda do mês</small></div>`}
     <div class="kpi"><span>Gastos do mês</span><strong>${brl(sum.expense)}</strong></div>
     <div class="kpi"><span>A pagar</span><strong>${brl(toPay)}</strong></div>
     <div class="kpi"><span>Receitas do mês</span><strong>${brl(sum.income)}</strong></div>
